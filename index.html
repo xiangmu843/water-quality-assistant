@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>水质评价分析助手 · 网页版</title>
+<script src="https://fastly.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://fastly.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{--blue:#1f5fa6;--blue2:#2E75B5;--bg:#f4f7fb;--line:#d9e2ec;--red:#c7ce;--purple:#cc99ff;--text:#1f2933;--muted:#62707d;}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+.wrap{max-width:1280px;margin:0 auto;padding:24px 20px 60px}
+header.top{background:linear-gradient(120deg,#1f5fa6,#3a86c8);color:#fff;border-radius:14px;padding:22px 26px;margin-bottom:20px}
+header.top h1{font-size:22px;font-weight:700}
+header.top p{margin-top:6px;font-size:13px;opacity:.9}
+.panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:18px}
+.controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.controls label{font-size:13px;color:var(--muted)}
+.file-drop{border:1.5px dashed var(--blue2);border-radius:10px;padding:14px 18px;flex:1;min-width:260px;cursor:pointer;color:var(--blue2);font-size:14px}
+.file-drop.has{border-style:solid;color:var(--text)}
+select,button{font:inherit;border:1px solid var(--line);border-radius:8px;padding:9px 14px;background:#fff;cursor:pointer}
+button.primary{background:var(--blue2);color:#fff;border-color:var(--blue2);font-weight:600}
+button.primary:disabled{opacity:.5;cursor:not-allowed}
+button.ghost{background:#fff}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:16px 0}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px}
+.card .num{font-size:26px;font-weight:700;color:var(--blue)}
+.card .lbl{font-size:12px;color:var(--muted);margin-top:2px}
+.tabs{display:flex;gap:4px;border-bottom:2px solid var(--line);margin:18px 0 0;flex-wrap:wrap}
+.tabs button{border:none;background:none;border-radius:0;padding:10px 16px;font-size:14px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-2px}
+.tabs button.active{color:var(--blue2);border-bottom-color:var(--blue2);font-weight:600}
+.table-scroll{overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{border-bottom:1px solid #eef2f6;padding:7px 10px;white-space:nowrap}
+th{background:#eef4fb;color:#2b4a67;font-weight:600;position:sticky;top:0}
+td.r{background:#ffe6ec}td.p{background:#f1e4ff}
+.note{font-size:12px;color:var(--muted);margin-top:8px}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
+.chart-box{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px}
+.chart-box h3{font-size:14px;margin-bottom:10px}
+canvas{max-width:100%}
+.log{font-family:Consolas,monospace;font-size:12.5px;white-space:pre-wrap;line-height:1.8}
+.legend-inline{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+.hidden{display:none!important}
+/* ===== 指标确认面板 ===== */
+.section-title{font-size:15px;font-weight:700;margin-bottom:4px}
+.section-desc{font-size:12.5px;color:var(--muted);margin-bottom:12px}
+.param-list{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.param-item{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:#fafcff}
+.param-item.off{background:#f6f8fa;opacity:.72}
+.param-main{flex:1;min-width:0}
+.param-name{font-size:13.5px;font-weight:600}
+.param-meta{font-size:11.5px;color:var(--muted);margin-top:2px}
+.tag{display:inline-block;font-size:11px;border-radius:5px;padding:1px 7px;margin-left:6px}
+.tag.ok{background:#e6f4ea;color:#1e7d34}
+.tag.warn{background:#fff3e0;color:#b26a00}
+.tag.custom{background:#eef2ff;color:#3f51b5}
+/* 开关 */
+.switch{position:relative;width:46px;height:26px;flex:none}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;background:#cbd5df;border-radius:26px;transition:.2s;cursor:pointer}
+.slider:before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.switch input:checked + .slider{background:var(--blue2)}
+.switch input:checked + .slider:before{transform:translateX(20px)}
+/* ===== 弹窗 ===== */
+.modal-mask{position:fixed;inset:0;background:rgba(31,41,51,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal{background:#fff;border-radius:14px;padding:22px 24px;width:min(520px,100%);box-shadow:0 12px 40px rgba(0,0,0,.2)}
+.modal h3{font-size:15px;margin-bottom:8px}
+.std-inputs{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:14px 0}
+.std-inputs label{font-size:11.5px;color:var(--muted);display:block}
+.std-inputs input{width:100%;font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.modal .check-row{display:flex;align-items:center;gap:8px;font-size:13px;margin:10px 0 16px}
+.modal .controls{justify-content:flex-end}
+.form-grid{display:grid;gap:12px;margin:14px 0}
+.form-grid label{font-size:12.5px;color:var(--muted);display:block}
+.form-grid input{width:100%;font:inherit;border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-top:4px}
+.advice-source{font-size:12px;color:var(--muted);margin-bottom:10px}
+.advice-block p{font-size:13px;margin:5px 0}
+/* ===== 建议面板 ===== */
+.advice-block{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:#fafcff}
+.advice-block h4{font-size:13.5px;color:var(--blue);margin-bottom:8px}
+.advice-block ul{padding-left:18px}
+.advice-block li{font-size:13px;margin:5px 0}
+.advice-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+.advice-summary .card .num{font-size:20px}
+@media(max-width:900px){.cards{grid-template-columns:repeat(2,1fr)}.charts{grid-template-columns:1fr}.param-list{grid-template-columns:1fr}.advice-summary{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>水质评价分析助手 · 网页版</h1>
+    <p>上传监测数据 Excel，自动完成数据清洗、单因子评价、综合污染指数 R 与内梅罗指数 PN 计算，并输出评价表格与统计图。评价标准：GB 3838—2002。</p>
+  </header>
+
+  <div class="panel">
+    <div class="controls">
+      <div class="file-drop" id="drop">点击选择或拖入 Excel 文件（.xlsx / .xls）</div>
+      <label>评价基准类别
+        <select id="stdSel">
+          <option value="Ⅰ">Ⅰ类</option><option value="Ⅱ">Ⅱ类</option>
+          <option value="Ⅲ" selected>Ⅲ类</option><option value="Ⅳ">Ⅳ类</option>
+          <option value="Ⅴ">Ⅴ类</option>
+        </select>
+      </label>
+      <button class="primary" id="runBtn" disabled>读取数据，确认指标</button>
+      <button class="ghost" id="dlBtn" disabled>下载成果表（xlsx）</button>
+    </div>
+    <div class="cards" id="cards"></div>
+  </div>
+
+  <!-- ===== 指标确认步骤 ===== -->
+  <div class="panel hidden" id="paramPanel">
+    <div class="section-title">第二步 · 确认本次评价纳入的指标</div>
+    <div class="section-desc">系统已自动识别上传表格中的全部水质指标并给出默认勾选；请通过右侧开关逐项确认。未内置 GB3838 分类限值的指标，勾选后需在弹窗中录入 Ⅰ～Ⅴ 类标准限值。</div>
+    <div class="param-list" id="paramList"></div>
+    <div class="controls" style="margin-top:16px">
+      <button class="primary" id="confirmParamsBtn">确认指标并开始评价</button>
+      <button class="ghost" id="resetParamsBtn">恢复默认勾选</button>
+      <span class="note" id="paramCountNote"></span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="tabs" id="tabs"></div>
+    <div id="tableView"></div>
+    <div id="logView" class="hidden log"></div>
+  </div>
+
+  <div class="charts">
+    <div class="chart-box"><h3>图4-1(a) 综合污染指数 R 等级分布</h3><canvas id="scatterR" height="300"></canvas><div class="legend-inline" id="legendR"></div></div>
+    <div class="chart-box"><h3>图4-1(b) 内梅罗指数 PN 等级分布</h3><canvas id="scatterPN" height="300"></canvas><div class="legend-inline" id="legendPN"></div></div>
+    <div class="chart-box" style="grid-column:1/-1"><h3>图4-2 研究区首要污染因子频次统计</h3><canvas id="barCanvas" height="300"></canvas><div class="note">多指标并列最差时按顿号拆分、各计一次，故总频次大于断面总数。</div></div>
+  </div>
+
+  <!-- ===== 评价完成后：是否生成保护建议 ===== -->
+  <div class="panel hidden" id="adviceAsk">
+    <div class="section-title">评价已完成</div>
+    <div class="section-desc">是否需要基于本次评价结果生成针对性的水质保护建议？</div>
+    <div class="controls">
+      <button class="primary" id="adviceLocalBtn">本地模板生成</button>
+      <button class="ghost" id="adviceLlmBtn">调用大模型生成</button>
+      <button class="ghost" id="adviceNoBtn">暂不需要</button>
+    </div>
+  </div>
+
+  <div class="panel hidden" id="advicePanel">
+    <div class="section-title">水质保护建议（基于本次评价结果）</div>
+    <div id="adviceBody"></div>
+  </div>
+</div>
+
+<!-- ===== 自定义标准录入弹窗 ===== -->
+<div class="modal-mask hidden" id="stdModal">
+  <div class="modal">
+    <h3 id="stdModalTitle">自定义水质标准</h3>
+    <p class="note">该指标未内置 GB 3838—2002 分类限值，请依次录入 Ⅰ～Ⅴ 类标准限值（数值，单位沿用原表）；数值越小水质越好的正向指标保持默认即可。</p>
+    <div class="std-inputs">
+      <div><label>Ⅰ类限值</label><input id="lim0" type="number" step="any"></div>
+      <div><label>Ⅱ类限值</label><input id="lim1" type="number" step="any"></div>
+      <div><label>Ⅲ类限值</label><input id="lim2" type="number" step="any"></div>
+      <div><label>Ⅳ类限值</label><input id="lim3" type="number" step="any"></div>
+      <div><label>Ⅴ类限值</label><input id="lim4" type="number" step="any"></div>
+    </div>
+    <label class="check-row"><input type="checkbox" id="stdReverse"> 逆向指标（数值越大水质越好，如溶解氧）</label>
+    <div class="controls">
+      <button class="ghost" id="stdCancel">取消</button>
+      <button class="primary" id="stdOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 大模型接口配置弹窗 ===== -->
+<div class="modal-mask hidden" id="llmModal">
+  <div class="modal">
+    <h3>调用大模型生成建议</h3>
+    <p class="note">使用 OpenAI 兼容接口（/chat/completions）。接口地址、密钥与模型名仅保存在本次浏览器会话中，评价结果将作为 prompt 发送至你填写的服务方。</p>
+    <div class="form-grid">
+      <label>接口地址（Base URL）<input id="llmBase" type="text" placeholder="https://api.openai.com/v1"></label>
+      <label>API Key<input id="llmKey" type="password" placeholder="sk-..."></label>
+      <label>模型名称<input id="llmModel" type="text" placeholder="gpt-4o-mini / deepseek-chat"></label>
+    </div>
+    <div class="controls" style="margin-top:16px">
+      <button class="ghost" id="llmCancel">取消</button>
+      <button class="primary" id="llmOk">连接并生成</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ====================== 常量配置（与 Python 版一致） ====================== */
+const LIM_RIVER = {
+  "溶解氧":[7.5,6,5,3,2],"高锰酸盐指数":[2,4,6,10,15],"化学需氧量":[15,15,20,30,40],
+  "五日生化需氧量":[3,3,4,6,10],"氨氮":[0.15,0.5,1.0,1.5,2.0],"总磷":[0.02,0.1,0.2,0.3,0.4],
+  "总氮":[0.2,0.5,1.0,1.5,2.0],"铜":[1,1,1,1,1],"锌":[0.05,1,1,2,2],"氟化物":[1,1,1,1.5,1.5],
+  "硒":[0.01,0.01,0.01,0.02,0.02],"砷":[0.05,0.05,0.05,0.1,0.1],"汞":[0.00005,0.00005,0.0001,0.001,0.001],
+  "镉":[0.001,0.005,0.005,0.005,0.01],"六价铬":[0.01,0.05,0.05,0.05,0.1],"铅":[0.01,0.01,0.05,0.05,0.1],
+  "氰化物":[0.005,0.05,0.2,0.2,0.2],"挥发酚":[0.002,0.002,0.005,0.01,0.1],"石油类":[0.05,0.05,0.05,0.5,1],
+  "阴离子表面活性剂":[0.2,0.2,0.2,0.3,0.3],"硫化物":[0.05,0.1,0.2,0.5,1],"粪大肠菌群":[200,2000,10000,20000,40000]
+};
+const LIM_LAKE = Object.assign({}, LIM_RIVER, {"总磷":[0.01,0.025,0.05,0.1,0.2]});
+const REVERSE = new Set(["溶解氧"]);
+const NO_CLASS_REASON = {
+  "水温":"GB3838 仅规定温升/温降幅度，无分类限值","电导率":"GB3838 未设该项目",
+  "pH":"Ⅰ~Ⅴ类统一为6~9，无法区分类别","盐度":"GB3838 未设该项目","浊度":"GB3838 未设该项目",
+  "硫酸盐":"属表2补充项目，仅单一限值250 mg/L，无类别梯度","硅酸盐":"GB3838 未设该项目",
+  "硝酸盐":"属表2补充项目，仅单一限值10 mg/L，无类别梯度","亚硝酸盐":"GB3838 未设该项目",
+  "总氮":"河流断面总氮不参与类别判定，仅湖库参与"
+};
+const DETECTION_LIMIT = {
+  "氨氮":0.02,"总磷":0.005,"五日生化需氧量":0.2,"硒":0.0002,"砷":0.0002,"汞":0.00002,
+  "镉":0.00002,"六价铬":0.002,"铅":0.00004,"氰化物":0.0005,"挥发酚":0.0002,"石油类":0.0005,
+  "阴离子表面活性剂":0.02,"硫化物":0.002,"锌":0.0003,"铜":0.0001
+};
+const NO_AUTO_DL = new Set(["溶解氧","高锰酸盐指数","化学需氧量","水温","电导率","浊度","盐度","pH"]);
+const CANON_ALIAS = {
+  "五日生化需氧量":["五日生化需氧量","bod5","bod"],"高锰酸盐指数":["高锰酸盐指数","codmn"],
+  "化学需氧量":["化学需氧量","cod"],"阴离子表面活性剂":["阴离子表面活性剂"],"粪大肠菌群":["粪大肠菌群"],
+  "六价铬":["六价铬","铬六价","铬（六价）"],"溶解氧":["溶解氧","do"],"氨氮":["氨氮","nh3n","nh3"],
+  "总磷":["总磷","tp"],"总氮":["总氮","tn"],"水温":["水温"],"电导率":["电导率"],"pH":["ph"],"铜":["铜"],
+  "锌":["锌"],"氟化物":["氟化物","氟"],"硒":["硒"],"砷":["砷"],"汞":["汞"],"镉":["镉"],"铅":["铅"],
+  "氰化物":["氰化物"],"挥发酚":["挥发酚"],"石油类":["石油类"],"硫化物":["硫化物"],"盐度":["盐度"],
+  "浊度":["浊度"],"硫酸盐":["硫酸盐"],"硅酸盐":["硅酸盐"],"硝酸盐":["硝酸盐"],"亚硝酸盐":["亚硝酸盐"]
+};
+const DISPLAY = {"pH":"pH","六价铬":"铬（六价）"};
+const CLASSES = ["Ⅰ","Ⅱ","Ⅲ","Ⅳ","Ⅴ"];
+const RANK = {"Ⅰ":1,"Ⅱ":2,"Ⅲ":3,"Ⅳ":4,"Ⅴ":5,"劣Ⅴ":6};
+const PARAM_MIN_RATIO = 1/3;
+
+/* ====================== 工具函数 ====================== */
+function norm(s){return String(s).trim().toLowerCase().split("").filter(c=>!" \t\r\n（）()【】[]、,，/／:：℃°·-—_\"'".includes(c)).join("");}
+function matchColumns(headers){
+  const pairs=[];
+  for(const [canon,aliases] of Object.entries(CANON_ALIAS))
+    aliases.forEach(a=>pairs.push([norm(a).length,canon,norm(a)]));
+  pairs.sort((a,b)=>b[0]-a[0]);
+  const mapping={};
+  for(const h of headers){const n=norm(h);if(!n)continue;for(const[,canon,a]of pairs){if(n.startsWith(a)){if(!mapping[canon])mapping[canon]=h;break;}}}
+  return mapping;
+}
+function findTypeCol(headers){
+  for(const h of headers){const n=norm(h);if(n.includes("断面类型")||n.includes("水体类型")||n.includes("断面类别")||n.endsWith("类型"))return h;}
+  return null;
+}
+function rowType(v){return /湖|库/.test(String(v))?"lake":"river";}
+function isReverse(canon){return REVERSE.has(canon)||S.customReverse[canon]===true;}
+function getLimits(canon,wt){
+  if(S.customLimits[canon])return S.customLimits[canon];
+  const t=wt==="lake"?LIM_LAKE:LIM_RIVER;if(canon==="总氮"&&wt!=="lake")return null;return t[canon]||null;
+}
+function classOf(canon,value,wt){
+  const lim=getLimits(canon,wt);if(lim==null||value==null||isNaN(value))return null;
+  if(isReverse(canon)){for(let i=0;i<lim.length;i++){if(value>=lim[i])return CLASSES[i];}return "劣Ⅴ";}
+  for(let i=0;i<lim.length;i++){if(value<=lim[i])return CLASSES[i];}return "劣Ⅴ";
+}
+function gradeR(r){if(r==null||isNaN(r))return "无有效数据";if(r<0.8)return "水质良好";if(r<=1.0)return "轻度污染";if(r<=2.0)return "中度污染";return "重度污染";}
+function gradePN(p){if(p==null||isNaN(p))return "无有效数据";if(p<0.75)return "清洁";if(p<=1.0)return "尚清洁（警戒）";if(p<=2.0)return "轻度污染";if(p<=3.0)return "中度污染";return "重度污染";}
+function isMissing(v){return v===null||v===undefined||v===""||Number.isNaN(Number(v))&&v!=="-1";}
+function toNum(v){if(v==null||v==="")return null;const n=Number(v);return isNaN(n)?null:n;}
+
+/* ====================== 全局状态 ====================== */
+const S = {file:null,headers1:[],rows1:[],mapping:{},typeCol:null,df2:null,df2Headers:[],
+  miss:{},purple:{},logs:[],params:[],t3:[],t4:[],nBefore:{},coord:{},
+  candidates:[],customLimits:{},customReverse:{},adviceDone:false,wt:[],
+  llmConfig:{base:"",key:"",model:""},adviceLines:[],adviceSource:""};
+
+/* ====================== 文件读取 ====================== */
+const drop=document.getElementById("drop"),fileInput=document.createElement("input");
+fileInput.type="file";fileInput.accept=".xlsx,.xls";fileInput.hidden=true;document.body.appendChild(fileInput);
+drop.onclick=()=>fileInput.click();
+fileInput.onchange=()=>{if(fileInput.files[0])setFile(fileInput.files[0]);};
+drop.ondragover=e=>{e.preventDefault();drop.style.borderColor="#1f5fa6";};
+drop.ondrop=e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)setFile(f);};
+function setFile(f){S.file=f;drop.textContent="已选择："+f.name;drop.classList.add("has");document.getElementById("runBtn").disabled=false;}
+
+/* ====================== 主流程 ====================== */
+async function run(){
+  document.getElementById("runBtn").disabled=true;S.logs=[];
+  document.getElementById("paramPanel").classList.add("hidden");
+  document.getElementById("adviceAsk").classList.add("hidden");
+  document.getElementById("advicePanel").classList.add("hidden");
+  document.getElementById("dlBtn").disabled=true;
+  const buf=await S.file.arrayBuffer();const wb=XLSX.read(buf);
+  const ws=wb.Sheets[wb.SheetNames[0]];
+  const aoa=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});
+  S.headers1=aoa[0].map(h=>String(h).trim());
+  S.rows1=aoa.slice(1).filter(r=>r.some(v=>v!==null&&v!=="")).map(r=>{const o={};S.headers1.forEach((h,i)=>o[h]=r[i]);return o;});
+  S.mapping=matchColumns(S.headers1);
+  S.typeCol=findTypeCol(S.headers1);
+  const indCols=Object.values(S.mapping);
+  if(!indCols.length){alert("未识别到目标水质指标，请检查表头");document.getElementById("runBtn").disabled=false;return;}
+
+  const rows1=S.rows1;
+
+  S.logs.push("【表一】已读取原始数据：共 "+rows1.length+" 行断面，识别到 "+indCols.length+" 项目标水质指标。");
+  S.logs.push("识别到的指标："+Object.keys(S.mapping).map(k=>DISPLAY[k]||k).join("、"));
+
+  // 整行全 -1；整列全 -1
+  const allMinus=rows1.map(o=>indCols.every(c=>o[c]===-1||o[c]==null));
+  const delCols=indCols.filter(c=>{const vals=rows1.map(o=>o[c]).filter(v=>v!==null&&v!=="");return vals.length>0&&vals.every(v=>v===-1);});
+  const delRowNames=rows1.filter((_,i)=>allMinus[i]).map(o=>o[S.headers1[0]]);
+  S.logs.push("");S.logs.push("【表一 → 表二】");
+  S.logs.push("① 全部指标均为 -1 的断面（整行删去，共 "+delRowNames.length+" 个）："+(delRowNames.length?delRowNames.join("、"):"无"));
+  S.logs.push("② 全部样本均为 -1 的指标（整列删去，共 "+delCols.length+" 个）："+(delCols.length?delCols.join("、"):"无"));
+
+  let df2=rows1.filter((_,i)=>!allMinus[i]);
+  const keepCols=S.headers1.filter(h=>!delCols.includes(h));
+  const indCols2=indCols.filter(c=>!delCols.includes(c));
+  df2=df2.map(o=>{const n={};keepCols.forEach(h=>n[h]=o[h]);return n;});
+  S.logs.push("删除后剩余断面 "+df2.length+" 个，剩余水质指标 "+indCols2.length+" 项。");
+
+  // -1 → 空值，标红
+  S.miss={};S.purple={};
+  const missCnt={};
+  indCols2.forEach(c=>{missCnt[c]=0;S.miss[c]={};df2.forEach((o,i)=>{if(o[c]===-1||o[c]==null){S.miss[c][i]=true;missCnt[c]++;o[c]=null;}});});
+  S.logs.push("");S.logs.push("【表二】缺失值处理：-1 已置为空白并标红，不删除单元格，该指标不参与计算");
+  indCols2.forEach(c=>{if(missCnt[c]){const canon=Object.keys(S.mapping).find(k=>S.mapping[k]===c);S.logs.push("    "+(DISPLAY[canon]||canon)+"：缺失 "+missCnt[c]+" 个");}});
+
+  // nBefore（缺失处理后、未检出替换前的有效样本数）
+  S.nBefore={};indCols2.forEach(c=>{S.nBefore[c]=df2.filter(o=>o[c]!==null&&o[c]!==-1).length;});
+
+  // 检出限 1/2 替换
+  const undetected={};
+  indCols2.forEach(c=>{
+    const canon=Object.keys(S.mapping).find(k=>S.mapping[k]===c);
+    const vals=df2.map(o=>o[c]).filter(v=>v!==null&&v!==-1&&!isNaN(Number(v))).map(Number);
+    if(vals.length<2)return;
+    let dl=DETECTION_LIMIT[canon];
+    if(dl==null&&!NO_AUTO_DL.has(canon)){const mn=Math.min(...vals);if(mn>0&&vals.filter(v=>v===mn).length>=2)dl=mn;}
+    if(dl==null||dl<=0)return;
+    const hit=[];df2.forEach((o,i)=>{const n=Number(o[c]);if(o[c]!==null&&o[c]!==-1&&!isNaN(n)&&n<=dl)hit.push(i);});
+    if(!hit.length)return;
+    undetected[c]=dl;S.purple[c]={};hit.forEach(i=>{S.purple[c][i]=true;df2[i][c]=dl/2;});
+  });
+  S.logs.push("");S.logs.push("【表二】未检出处理：值 ≤检出限判未检出，按 1/2 检出限替换，单元格标紫");
+  if(Object.keys(undetected).length){Object.entries(undetected).forEach(([c,v])=>{const canon=Object.keys(S.mapping).find(k=>S.mapping[k]===c);const n=Object.keys(S.purple[c]).length;S.logs.push("    "+(DISPLAY[canon]||canon)+"：检出限 "+v+"，"+n+" 个样本按 "+(v/2)+" 替换");});}
+  else S.logs.push("    未命中检出限样本。");
+
+  // 断面类型
+  const wt=df2.map(o=>rowType(S.typeCol?o[S.typeCol]:"river"));
+  S.logs.push("");
+  if(S.typeCol){S.logs.push("断面类型列："+S.typeCol+"（湖库 "+wt.filter(w=>w==="lake").length+" 个，河流 "+wt.filter(w=>w==="river").length+" 个）");}
+  else{S.logs.push("未识别断面类型列，全部按河流（GB3838—2002河流标准）处理。");}
+
+  // 断面类型保存到全局
+  S.wt=wt;
+
+  // 经纬度映射
+  S.coord={};df2.forEach(o=>{if(o["经度"]!=null)S.coord[o[S.headers1[0]]]={lon:Number(o["经度"]),lat:Number(o["纬度"])};});
+
+  // ---- 构建指标候选列表（供用户二次确认） ----
+  const total=df2.length;S.candidates=[];S.customLimits={};S.customReverse={};
+  indCols2.forEach(c=>{
+    const canon=Object.keys(S.mapping).find(k=>S.mapping[k]===c);
+    const n=S.nBefore[c],ratio=n/total;
+    let reason="",hasStd=false;
+    const wt0=wt.includes("lake")?"lake":"river";
+    if(LIM_RIVER[canon]||LIM_LAKE[canon])hasStd=true;
+    if(NO_CLASS_REASON[canon]){reason=NO_CLASS_REASON[canon];hasStd=false;}
+    else if(ratio<PARAM_MIN_RATIO){reason="有效样本占比 "+(ratio*100).toFixed(1)+"% < 33%";}
+    else if(!hasStd){reason="无内置 GB3838 分类限值，勾选后需自定义标准";}
+    const eligible=!reason;
+    S.candidates.push({canon,col:c,n,ratio,eligible,reason,hasStd,checked:eligible,limits:null,reverse:false});
+  });
+
+  S.logs.push("");S.logs.push("【指标确认】系统默认勾选 "+S.candidates.filter(x=>x.checked).length+" 项指标，请在第二步面板中逐项确认。");
+  S.candidates.forEach(x=>{
+    const disp=DISPLAY[x.canon]||x.canon;
+    S.logs.push("    "+disp+"：n="+x.n+"，占比 "+(x.ratio*100).toFixed(1)+"%"+(x.reason?"，"+x.reason:"，默认纳入"));
+  });
+
+  S.df2=df2;S.df2Headers=keepCols;
+  renderParamPanel();
+  document.getElementById("paramPanel").classList.remove("hidden");
+  document.getElementById("runBtn").disabled=false;
+}
+
+/* ====================== 指标确认面板 ====================== */
+const paramList=document.getElementById("paramList");
+function renderParamPanel(){
+  paramList.innerHTML=S.candidates.map((x,i)=>{
+    const disp=DISPLAY[x.canon]||x.canon;
+    const tag=x.hasStd?'<span class="tag ok">内置标准</span>':'<span class="tag custom">需自定义标准</span>';
+    const reason=x.reason?`<div class="param-meta">${x.reason}</div>`:`<div class="param-meta">有效样本 n=${x.n}，占比 ${(x.ratio*100).toFixed(1)}%</div>`;
+    return `<div class="param-item ${x.checked?"":"off"}" data-i="${i}">
+      <div class="param-main">
+        <div class="param-name">${disp}${tag}</div>
+        ${reason}
+      </div>
+      <label class="switch"><input type="checkbox" data-i="${i}" ${x.checked?"checked":""}><span class="slider"></span></label>
+    </div>`;
+  }).join("");
+  paramList.querySelectorAll("input[type=checkbox]").forEach(sw=>{
+    sw.onchange=()=>onToggle(Number(sw.dataset.i),sw.checked);
+  });
+  updateParamCount();
+}
+function updateParamCount(){
+  const n=S.candidates.filter(x=>x.checked).length;
+  document.getElementById("paramCountNote").textContent=`已勾选 ${n} 项指标`;
+}
+function onToggle(i,checked){
+  const x=S.candidates[i];
+  if(checked){
+    // 无内置标准且尚未录入自定义标准 → 弹窗录入
+    if(!x.hasStd && !S.customLimits[x.canon]){
+      openStdModal(x,i,()=>{x.checked=true;renderParamPanel();});
+      return;
+    }
+  }
+  x.checked=checked;
+  paramList.querySelector(`.param-item[data-i="${i}"]`).classList.toggle("off",!checked);
+  updateParamCount();
+}
+
+/* ====================== 自定义标准弹窗 ====================== */
+const stdModal=document.getElementById("stdModal");
+let pending={x:null,i:null,onDone:null};
+function openStdModal(x,i,onDone){
+  pending={x,i,onDone};
+  document.getElementById("stdModalTitle").textContent="自定义水质标准："+(DISPLAY[x.canon]||x.canon);
+  for(let j=0;j<5;j++)document.getElementById("lim"+j).value=x.limits?x.limits[j]:"";
+  document.getElementById("stdReverse").checked=x.reverse||REVERSE.has(x.canon);
+  stdModal.classList.remove("hidden");
+}
+document.getElementById("stdCancel").onclick=()=>{
+  if(pending.x){pending.x.checked=false;const sw=paramList.querySelector(`input[data-i="${pending.i}"]`);if(sw)sw.checked=false;const item=paramList.querySelector(`.param-item[data-i="${pending.i}"]`);if(item)item.classList.add("off");}
+  stdModal.classList.add("hidden");pending={x:null,i:null,onDone:null};
+};
+document.getElementById("stdOk").onclick=()=>{
+  const lims=[0,1,2,3,4].map(j=>Number(document.getElementById("lim"+j).value));
+  if(lims.some(v=>isNaN(v)||v<0)){alert("请完整填写 Ⅰ～Ⅴ 类限值，且为不小于 0 的数值");return;}
+  const reverse=document.getElementById("stdReverse").checked;
+  const {x,onDone}=pending;
+  x.limits=lims;x.reverse=reverse;
+  S.customLimits[x.canon]=lims;S.customReverse[x.canon]=reverse;
+  stdModal.classList.add("hidden");
+  if(onDone)onDone();
+  pending={x:null,i:null,onDone:null};
+};
+
+/* ====================== 确认指标 → 正式评价 ====================== */
+document.getElementById("confirmParamsBtn").onclick=()=>{
+  const chosen=S.candidates.filter(x=>x.checked);
+  if(!chosen.length){alert("请至少勾选一项评价指标");return;}
+  // 校验：勾选的非内置指标必须已录入标准
+  const missing=chosen.filter(x=>!x.hasStd&&!x.limits);
+  if(missing.length){
+    const x=missing[0];const i=S.candidates.indexOf(x);
+    openStdModal(x,i,()=>{renderParamPanel();});
+    alert("指标「"+(DISPLAY[x.canon]||x.canon)+"」尚未录入标准限值，请先在弹窗中填写");
+    return;
+  }
+  S.params=chosen.map(x=>({c:x.col,canon:x.canon,n:x.n,ratio:x.ratio}));
+  evaluate();
+};
+document.getElementById("resetParamsBtn").onclick=()=>{
+  S.candidates.forEach(x=>{x.checked=x.eligible;});
+  renderParamPanel();
+};
+
+function evaluate(){
+  const df2=S.df2,wt=S.wt;
+  // ---- 表三：单因子 ----
+  const sel=document.getElementById("stdSel").value;const k=CLASSES.indexOf(sel);
+  S.logs.push("");S.logs.push("【指标确认】本次纳入评价指标："+S.params.map(p=>DISPLAY[p.canon]||p.canon).join("、"));
+  S.logs.push("【综合评价标准】GB3838—2002 "+sel+"类");
+
+  const t3=[],t4=[];
+  df2.forEach((o,i)=>{
+    const name=o[S.headers1[0]];
+    const clsRow={断面名称:name};
+    if(S.typeCol)clsRow["断面类型"]=o[S.typeCol];
+    if(o["经度"]!=null){clsRow["经度"]=Number(o["经度"]);clsRow["纬度"]=Number(o["纬度"]);}
+    const classCols={};
+    S.params.forEach(p=>{
+      const disp=DISPLAY[p.canon]||p.canon;
+      const v=toNum(o[p.c]);
+      const cls=classOf(p.canon,v,wt[i])||"缺失";
+      clsRow[disp+"_类别"]=cls;classCols[disp]=cls;
+    });
+    // 综合类别与首要因子
+    let best=0,names=[];
+    Object.entries(classCols).forEach(([col,v])=>{if(v==="缺失")return;const r=RANK[v]||0;if(r>best){best=r;names=[col];}else if(r===best&&r>0)names.push(col);});
+    let finalCls="无有效数据",worst="—";
+    if(best>0){const inv=Object.fromEntries(Object.entries(RANK).map(([a,b])=>[b,a]));finalCls=inv[best];worst=names.join("、");}
+    clsRow["综合水质类别"]=finalCls;clsRow["首要污染因子(最差指标)"]=worst;
+    t3.push(clsRow);
+
+    // ---- 表四：分指数 ----
+    const piRow={断面名称:name};
+    if(o["经度"]!=null){piRow["经度"]=Number(o["经度"]);piRow["纬度"]=Number(o["纬度"]);}
+    const pi={};
+    S.params.forEach(p=>{
+      const disp=DISPLAY[p.canon]||p.canon;const v=toNum(o[p.c]);const lim=getLimits(p.canon,wt[i]);
+      let val=null;if(v!=null&&lim!=null){val=isReverse(p.canon)?(v>0?lim[k]/v:null):v/lim[k];}
+      piRow["P_"+disp]=val==null?null:Number(val.toFixed(4));pi[disp]=val;
+    });
+    const vals=Object.values(pi).filter(v=>v!=null&&!isNaN(v));
+    let R=null,PN=null,Rg="无有效数据",Pg="无有效数据",main="—";
+    if(vals.length){
+      const rMean=vals.reduce((a,b)=>a+b,0)/vals.length;
+      R=Number(rMean.toFixed(3));
+      PN=Number(Math.sqrt((Math.max(...vals)**2+rMean**2)/2).toFixed(3));
+      Rg=gradeR(R);Pg=gradePN(PN);
+      main=Object.keys(pi)[vals.indexOf(Math.max(...vals))];
+    }
+    piRow["综合污染指数R"]=R;piRow["R等级"]=Rg;piRow["内梅罗指数PN"]=PN;piRow["PN等级"]=Pg;piRow["最大Pi指标"]=main;
+    t4.push(piRow);
+  });
+  S.t3=t3;S.t4=t4;S.adviceDone=false;
+
+  renderAll();
+  document.getElementById("dlBtn").disabled=false;
+  // 评价完成 → 询问是否生成保护建议
+  document.getElementById("adviceAsk").classList.remove("hidden");
+  document.getElementById("advicePanel").classList.add("hidden");
+}
+
+/* ====================== 渲染 ====================== */
+const tabsEl=document.getElementById("tabs"),tableView=document.getElementById("tableView"),logView=document.getElementById("logView");
+let activeTab="t3";
+const TAB_DEF=[["t1","表一·初始处理"],["t2","表二·最终处理"],["t3","表三·单因子评价"],["t4","表四·综合评价"],["log","处理日志"]];
+
+function renderAll(){
+  // 卡片
+  const cls=S.t3.map(r=>r["综合水质类别"]);
+  const cnt=cls.reduce((a,b)=>(a[b]=(a[b]||0)+1,a),{});
+  const better=Object.entries(cnt).filter(([k])=>["Ⅰ","Ⅰ/Ⅱ","Ⅱ","Ⅲ"].includes(k)).reduce((a,[,v])=>a+v,0);
+  const cards=[["有效断面",S.t4.length],["参评指标",S.params.length],["达Ⅲ类及以上",better+"（"+(better/S.t4.length*100).toFixed(1)+"%）"],["首要因子首位",topFactor()]];
+  document.getElementById("cards").innerHTML=cards.map(c=>`<div class="card"><div class="num">${c[1]}</div><div class="lbl">${c[0]}</div></div>`).join("");
+
+  tabsEl.innerHTML=TAB_DEF.map(([k,label])=>`<button data-k="${k}" class="${k===activeTab?"active":""}">${label}</button>`).join("");
+  tabsEl.querySelectorAll("button").forEach(b=>b.onclick=()=>{activeTab=b.dataset.k;renderAll();});
+  renderTable();renderCharts();
+}
+
+function topFactor(){
+  const c={};S.t3.forEach(r=>{if(r["首要污染因子(最差指标)"]==="—")return;String(r["首要污染因子(最差指标)"]).split("、").forEach(n=>{n=n.trim();if(n)c[n]=(c[n]||0)+1;});});
+  const e=Object.entries(c).sort((a,b)=>b[1]-a[1]);return e.length?e[0][0]:"—";
+}
+
+function renderTable(){
+  logView.classList.add("hidden");tableView.classList.remove("hidden");
+  let headers=[],rows=[],missMap=null,purpleMap=null;
+  if(activeTab==="t1"){headers=S.headers1;rows=S.rows1.map(r=>S.headers1.map(h=>r[h]));}
+  else if(activeTab==="t2"){
+    headers=S.df2Headers;rows=S.df2.map(o=>headers.map(h=>o[h]));
+    // n 行
+    const nrow=["有效样本数n",...headers.slice(1).map(h=>S.nBefore[h]!==undefined?S.nBefore[h]:"")];rows.push(nrow);
+    missMap=S.miss;purpleMap=S.purple;
+  }
+  else if(activeTab==="t3"){headers=Object.keys(S.t3[0]||{});rows=S.t3.map(r=>headers.map(h=>r[h]));}
+  else if(activeTab==="t4"){headers=Object.keys(S.t4[0]||{});rows=S.t4.map(r=>headers.map(h=>r[h]));}
+  else{tableView.classList.add("hidden");logView.classList.remove("hidden");logView.textContent=S.logs.join("\n");return;}
+
+  let html=`<div class="table-scroll"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>`;
+  rows.forEach((r,ri)=>{
+    const isNRow=activeTab==="t2"&&ri===rows.length-1;
+    html+=`<tr>${r.map((v,ci)=>{
+      let cls="";
+      if(!isNRow){
+        const h=headers[ci];
+        if(purpleMap&&purpleMap[h]&&purpleMap[h][ri])cls="p";
+        else if(missMap&&missMap[h]&&missMap[h][ri])cls="r";
+      }
+      return `<td class="${cls}">${v==null?"":v}</td>`;
+    }).join("")}</tr>`;
+  });
+  html+="</tbody></table></div>";
+  if(activeTab==="t2")html+='<div class="note">注：浅红为缺失（-1，不参与计算），浅紫为未检出（按 1/2 检出限替换）；末行为各指标有效样本数 n。</div>';
+  tableView.innerHTML=html;
+}
+
+/* ====================== 图表 ====================== */
+function drawScatter(canvas,gradeCol,colors){
+  const ctx=canvas.getContext("2d");const W=canvas.width=canvas.clientWidth*2,H=canvas.height=300*2;ctx.clearRect(0,0,W,H);
+  const pts=S.t4.filter(r=>r["经度"]!=null);
+  if(!pts.length){ctx.fillStyle="#999";ctx.font="20px sans-serif";ctx.fillText("无经纬度数据",40,80);return;}
+  const lons=pts.map(r=>r["经度"]),lats=pts.map(r=>r["纬度"]);
+  const x0=Math.min(...lons),x1=Math.max(...lons),y0=Math.min(...lats),y1=Math.max(...lats);
+  const pad=40;const X=v=>pad+(v-x0)/(x1-x0||1)*(W-pad*2),Y=v=>H-pad-(v-y0)/(y1-y0||1)*(H-pad*2);
+  ctx.strokeStyle="#eee";
+  for(let g=0;g<4;g++){ctx.beginPath();ctx.moveTo(pad,g*(H-pad*2)/3+pad);ctx.lineTo(W-pad,g*(H-pad*2)/3+pad);ctx.stroke();}
+  pts.forEach(r=>{ctx.beginPath();ctx.arc(X(r["经度"]),Y(r["纬度"]),7,0,7);ctx.fillStyle=colors[r[gradeCol]]||"#bbb";ctx.fill();ctx.lineWidth=1;ctx.strokeStyle="#333";ctx.stroke();});
+}
+let barChart=null;
+function renderCharts(){
+  const Rc={"水质良好":"#2ca02c","轻度污染":"#ffdd55","中度污染":"#ff7f0e","重度污染":"#d62728"};
+  const Pc={"清洁":"#2ca02c","尚清洁（警戒）":"#9acd32","轻度污染":"#ffdd55","中度污染":"#ff7f0e","重度污染":"#d62728"};
+  drawScatter(document.getElementById("scatterR"),"R等级",Rc);
+  drawScatter(document.getElementById("scatterPN"),"PN等级",Pc);
+  // 因子柱状图
+  const c={};S.t3.forEach(r=>{if(r["首要污染因子(最差指标)"]==="—")return;String(r["首要污染因子(最差指标)"]).split("、").forEach(n=>{n=n.trim();if(n)c[n]=(c[n]||0)+1;});});
+  const e=Object.entries(c).sort((a,b)=>b[1]-a[1]);
+  const ctx=document.getElementById("barCanvas").getContext("2d");
+  if(barChart)barChart.destroy();
+  barChart=new Chart(ctx,{
+    type:"bar",
+    data:{labels:e.map(x=>x[0]),datasets:[{data:e.map(x=>x[1]),backgroundColor:["#2E75B5","#ED7D31","#A5A5A5","#FFC000","#70AD47","#5B9BD5"]}]},
+    options:{responsive:true,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,title:{display:true,text:"出现频次/次"}}}}
+  });
+  document.getElementById("legendR").innerHTML=Object.entries(Rc).map(([k,v])=>`<span><span class="dot" style="background:${v}"></span>${k}</span>`).join("");
+  document.getElementById("legendPN").innerHTML=Object.entries(Pc).map(([k,v])=>`<span><span class="dot" style="background:${v}"></span>${k}</span>`).join("");
+}
+
+/* ====================== 水质保护建议生成 ====================== */
+const MEASURE_MAP={
+  "氨氮":["截污纳管与雨污分流改造，提高城镇生活污水收集处理率","排查沿岸畜禽养殖及散排口，推进养殖粪污资源化利用","控制农田退水氮素流失，建设生态沟渠、岸边湿地等缓冲带"],
+  "总磷":["实施面源污染控制，减少磷肥流失与底泥内源释放","对污染较重河段开展生态清淤与底泥原位钝化","排查工业含磷废水排放，确保稳定达标排放"],
+  "总氮":["加强污水处理厂脱氮工艺运行与提标改造","控制农业面源氮输入，优化施肥结构、推广缓释肥","湖库断面关注藻类增殖风险，必要时实施生态补水与水动力改善"],
+  "化学需氧量":["排查沿岸工业企业及小作坊，确保废水达标排放","完善城镇污水处理设施，提升有机污染物去除能力","清理沿岸垃圾与腐殖质，减少有机碎屑入河"],
+  "高锰酸盐指数":["排查沿岸有机污染源，削减可氧化有机物入河负荷","加强河段保洁与内源污染控制"],
+  "五日生化需氧量":["完善生活污水收集处理，削减耗氧有机物排放","清理沉积淤泥与腐败植物，改善底质环境"],
+  "溶解氧":["保障生态基流与生态补水，增强水体复氧与自净能力","对缺氧河段实施人工曝气、增设涌泉等增氧措施","严格控制耗氧污染物排放，降低有机负荷"],
+  "石油类":["排查码头、汽修点及加油站油品泄漏风险，完善防渗与事故收集设施","加强船舶及流动源污染防控"],
+  "铜":["排查涉重金属工业企业，建立污染源清单并强化监管","管控受污染底泥，防止重金属次生释放"],
+  "锌":["排查涉锌冶炼、加工企业排放，管控底泥累积风险"],
+  "砷":["排查涉砷工业与采矿活动，加强废水除砷处理","对底泥砷含量开展监测与风险评估"],
+  "汞":["排查涉汞企业及含汞废物排放，实施重点源专项管控","严禁含汞污染物进入水体，跟踪底泥累积"],
+  "镉":["排查涉镉企业排污口，落实生产车间防渗与废水深度处理","对污染底泥进行风险管控，避免扰动释放"],
+  "铅":["排查涉铅工业与交通源污染，强化废水与土壤协同管控"],
+  "六价铬":["排查电镀、制革等涉铬企业，规范含铬废水处理与污泥处置"],
+  "氟化物":["排查涉氟工业废水，推进工艺改造与除氟处理"],
+  "挥发酚":["排查化工、冶金企业排污口，开展特征有机污染物专项整治"],
+  "氰化物":["排查电镀、化工等含氰废水排放，落实破氰处理与在线监控"],
+  "粪大肠菌群":["改造沿岸厕所与化粪池，取缔污水直排","利用人工湿地、生态沟渠进一步净化病原体","水源地周边强化卫生防护带管理"],
+  "阴离子表面活性剂":["排查洗涤、印染及生活源排放，加强污水收集处理"],
+  "硫化物":["排查印染、制革及厌氧腐败源，控制还原性硫化物入河"],
+  "硒":["排查涉硒工业排放，监测底泥累积与迁移风险"]
+};
+function factorMeasures(canon,disp){
+  return MEASURE_MAP[canon]||["结合该指标污染来源开展污染源排查，针对性控制相应排放","加密该指标监测频次，跟踪治理成效并及时调整措施"];
+}
+document.getElementById("adviceLocalBtn").onclick=()=>{generateLocalAdvice();};
+document.getElementById("adviceNoBtn").onclick=()=>{document.getElementById("adviceAsk").classList.add("hidden");};
+document.getElementById("adviceLlmBtn").onclick=()=>{openLlmModal();};
+
+/* ---------- 评价结果统计（本地与大模型共用） ---------- */
+function collectStats(){
+  const total=S.t3.length||1;
+  const clsCnt={};S.t3.forEach(r=>{const c=r["综合水质类别"];clsCnt[c]=(clsCnt[c]||0)+1;});
+  const ok=Object.entries(clsCnt).filter(([k])=>["Ⅰ","Ⅱ","Ⅲ"].includes(k)).reduce((a,[,v])=>a+v,0);
+  const bad=S.t3.filter(r=>["Ⅳ","Ⅴ","劣Ⅴ"].includes(r["综合水质类别"]));
+  const rCnt={},pCnt={};S.t4.forEach(r=>{rCnt[r["R等级"]]=(rCnt[r["R等级"]]||0)+1;pCnt[r["PN等级"]]=(pCnt[r["PN等级"]]||0)+1;});
+  const fac={};S.t3.forEach(r=>{if(r["首要污染因子(最差指标)"]==="—")return;String(r["首要污染因子(最差指标)"]).split("、").forEach(n=>{n=n.trim();if(n)fac[n]=(fac[n]||0)+1;});});
+  const facTop=Object.entries(fac).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  return {total,clsCnt,ok,okRate:ok/total*100,bad,rCnt,pCnt,fac,facTop};
+}
+function renderSummaryCards(stats){
+  const summary=[["有效断面",S.t3.length],["参评指标",S.params.length],["达Ⅲ类及以上",stats.ok+"（"+stats.okRate.toFixed(1)+"%）"],["重点管控断面",stats.bad.length]];
+  return `<div class="advice-summary">${summary.map(c=>`<div class="card"><div class="num">${c[1]}</div><div class="lbl">${c[0]}</div></div>`).join("")}</div>`;
+}
+function showAdvice(html,source,lines){
+  document.getElementById("adviceBody").innerHTML=`<div class="advice-source">建议来源：${source}</div>`+html;
+  document.getElementById("advicePanel").classList.remove("hidden");
+  document.getElementById("adviceAsk").classList.add("hidden");
+  S.adviceLines=lines;S.adviceSource=source;S.adviceDone=true;
+}
+
+/* ---------- 本地模板生成 ---------- */
+function generateLocalAdvice(){
+  const stats=collectStats();const {total,clsCnt,ok,bad,rCnt,pCnt,facTop}=stats;
+  const lines=[];const push=(t)=>lines.push(t);
+
+  const clsDesc=Object.entries(clsCnt).map(([k,v])=>`${k}类 ${v} 个`).join("、");
+  push("一、总体水质研判");
+  push(`本次共评价 ${S.t3.length} 个有效断面，综合水质类别分布：${clsDesc||"无有效数据"}；达Ⅲ类及以上断面 ${ok} 个，占比 ${stats.okRate.toFixed(1)}%。`);
+  const worstR=Object.entries(rCnt).filter(([k])=>["中度污染","重度污染"].includes(k)).map(([k,v])=>`${k} ${v} 个`).join("、");
+  const worstP=Object.entries(pCnt).filter(([k])=>["中度污染","重度污染"].includes(k)).map(([k,v])=>`${k} ${v} 个`).join("、");
+  if(worstR)push(`综合污染指数 R 评价：${worstR}；内梅罗指数 PN 评价：${worstP||"以清洁—轻度污染为主"}。`);
+
+  push("");push("二、首要污染因子针对性治理措施");
+  if(!facTop.length)push("本次评价未识别出突出首要污染因子，建议以常规监测与常态化管护为主。");
+  facTop.forEach(([disp,cnt])=>{
+    const canon=S.params.find(p=>(DISPLAY[p.canon]||p.canon)===disp);
+    push(`【${disp}】（出现于 ${cnt} 个断面）`);
+    factorMeasures(canon?canon.canon:disp,disp).forEach(m=>push("  · "+m));
+  });
+
+  push("");push("三、分级分区管控建议");
+  if(bad.length){
+    push(`下列 ${bad.length} 个断面水质为Ⅳ类及以下，应列为重点管控断面：${bad.map(r=>r["断面名称"]).join("、")}。`);
+    push("对重度污染断面：限期开展污染源解析与专项治理，设置整治目标与阶段性达标计划；对轻度—中度污染断面：加强日常巡查与断面考核，防止水质进一步恶化。");
+  }else{
+    push("本次评价断面总体未出现Ⅳ类及以下水体，应保持现有管控力度，防止水质反弹。");
+  }
+  push("结合空间分布对上下游、左右岸污染源实行分区管控，排污口逐一建档立卡、明确责任主体。");
+
+  push("");push("四、监测与长效管理建议");
+  push("1. 完善监测网络：在重点污染源、支流汇入及行政区交界断面加密监测，特征污染物按需开展加测。");
+  push("2. 建立预警机制：对临近标准限值的指标设置预警阈值，发现异常及时溯源处置。");
+  push("3. 强化流域协同：统筹上游来水、沿岸排放与湖库生态调度，推进控源截污、生态修复与景观补水相结合。");
+  push("4. 定期回顾评价：积累多期监测数据后重复开展单因子与综合指数评价，跟踪治理成效与水质演变趋势。");
+
+  let html=renderSummaryCards(stats);
+  html+=`<div class="advice-block"><h4>一、总体水质研判</h4><ul><li>${Object.entries(clsCnt).map(([k,v])=>`${k}类 ${v} 个`).join("、")||"无有效数据"}；达Ⅲ类及以上 ${ok} 个（${stats.okRate.toFixed(1)}%）</li>${worstR?`<li>R 指数：${worstR}；PN 指数：${worstP||"以清洁—轻度污染为主"}</li>`:""}</ul></div>`;
+  html+=`<div class="advice-block"><h4>二、首要污染因子针对性治理措施</h4>`;
+  if(!facTop.length)html+="<ul><li>未识别出突出首要污染因子，以常规监测与常态化管护为主。</li></ul>";
+  facTop.forEach(([disp,cnt])=>{
+    const canon=S.params.find(p=>(DISPLAY[p.canon]||p.canon)===disp);
+    html+=`<h4 style="margin-top:8px">${disp}（${cnt} 个断面）</h4><ul>${factorMeasures(canon?canon.canon:disp,disp).map(m=>`<li>${m}</li>`).join("")}</ul>`;
+  });
+  html+="</div>";
+  html+=`<div class="advice-block"><h4>三、分级分区管控建议</h4><ul>${bad.length?`<li>重点管控断面（Ⅳ类及以下）：${bad.map(r=>r["断面名称"]).join("、")}，限期开展污染源解析与专项治理</li>`:"<li>未出现Ⅳ类及以下水体，保持现有管控力度、防止水质反弹</li>"}<li>结合空间分布对上下游、左右岸污染源分区管控，排污口逐一建档立卡</li></ul></div>`;
+  html+=`<div class="advice-block"><h4>四、监测与长效管理建议</h4><ul><li>重点污染源、支流汇入及交界断面加密监测，特征污染物按需加测</li><li>对临近标准限值的指标设置预警阈值，异常及时溯源处置</li><li>统筹控源截污、生态修复与生态补水，推进流域协同治理</li><li>积累多期数据后重复开展评价，跟踪治理成效与水质演变趋势</li></ul></div>`;
+  showAdvice(html,"本地规则模板生成",lines);
+}
+
+/* ---------- 大模型接口调用 ---------- */
+const llmModal=document.getElementById("llmModal");
+function openLlmModal(){
+  document.getElementById("llmBase").value=S.llmConfig.base;
+  document.getElementById("llmKey").value=S.llmConfig.key;
+  document.getElementById("llmModel").value=S.llmConfig.model;
+  llmModal.classList.remove("hidden");
+}
+document.getElementById("llmCancel").onclick=()=>llmModal.classList.add("hidden");
+document.getElementById("llmOk").onclick=async()=>{
+  const base=document.getElementById("llmBase").value.trim().replace(/\/+$/,"");
+  const key=document.getElementById("llmKey").value.trim();
+  const model=document.getElementById("llmModel").value.trim();
+  if(!base||!key||!model){alert("请完整填写接口地址、API Key 与模型名称");return;}
+  S.llmConfig={base,key,model};
+  const btn=document.getElementById("llmOk");btn.disabled=true;btn.textContent="生成中…";
+  try{
+    const {system,user}=buildLlmPrompt();
+    const resp=await fetch(base+"/chat/completions",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},
+      body:JSON.stringify({model,messages:[{role:"system",content:system},{role:"user",content:user}],temperature:0.7})
+    });
+    if(!resp.ok){throw new Error("HTTP "+resp.status+"："+(await resp.text()).slice(0,200));}
+    const data=await resp.json();
+    const text=data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;
+    if(!text)throw new Error("返回内容为空，请检查模型名与接口");
+    llmModal.classList.add("hidden");
+    renderLlmAdvice(text,model);
+  }catch(err){
+    alert("大模型调用失败："+err.message+"\n可检查接口地址、密钥、模型名与网络跨域设置，或改用本地模板生成。");
+  }finally{
+    btn.disabled=false;btn.textContent="连接并生成";
+  }
+};
+
+function buildLlmPrompt(){
+  const s=collectStats();
+  const clsDesc=Object.entries(s.clsCnt).map(([k,v])=>`${k}类 ${v} 个`).join("、")||"无有效数据";
+  const facDesc=s.facTop.length?s.facTop.map(([d,c])=>`${d}（${c} 个断面）`).join("、"):"无突出首要污染因子";
+  const badDesc=s.bad.length?s.bad.map(r=>`${r["断面名称"]}（${r["综合水质类别"]}，首要因子：${r["首要污染因子(最差指标)"]}）`).join("；"):"无Ⅳ类及以下断面";
+  const rDesc=Object.entries(s.rCnt).map(([k,v])=>`${k} ${v} 个`).join("、")||"无数据";
+  const pDesc=Object.entries(s.pCnt).map(([k,v])=>`${k} ${v} 个`).join("、")||"无数据";
+  const params=S.params.map(p=>DISPLAY[p.canon]||p.canon).join("、");
+  const system="你是资深水环境治理与水生态保护专家，擅长根据水质监测评价结果撰写针对性、可落地的污染防治与保护建议。";
+  const user=`【水质评价结果】
+- 评价断面总数：${S.t3.length}
+- 参评指标：${params}
+- 综合水质类别分布：${clsDesc}
+- 达Ⅲ类及以上断面：${s.ok} 个，达标率 ${s.okRate.toFixed(1)}%
+- 首要污染因子（按出现频次由高到低）：${facDesc}
+- 污染较重断面（Ⅳ类及以下）：${badDesc}
+- 综合污染指数 R 等级分布：${rDesc}
+- 内梅罗指数 PN 等级分布：${pDesc}
+
+请基于以上真实评价结果撰写水质保护建议，要求：
+1. 分为「总体研判 / 分因子治理措施 / 重点断面管控 / 监测与长效管理」四个部分；
+2. 治理措施要对应具体污染因子和重点断面，避免空泛套话；
+3. 条目化输出，语言专业简洁，使用中文；
+4. 不要编造未提供的监测数据、地名或污染源信息。`;
+  return {system,user};
+}
+
+function escapeHtml(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function renderLlmAdvice(text,model){
+  const s=collectStats();
+  const lines=text.split(/\r?\n/);
+  let html=renderSummaryCards(s);
+  let inUl=false;
+  const closeUl=()=>{if(inUl){html+="</ul>";inUl=false;}};
+  lines.forEach(line=>{
+    const t=line.trim();
+    if(!t){closeUl();return;}
+    if(/^#{1,4}\s/.test(t)||/^[一二三四五六七八九十]+、/.test(t)){
+      closeUl();html+=`<div class="advice-block"><h4>${escapeHtml(t.replace(/^#+\s*/,""))}</h4></div>`;
+    }else if(/^[-*·•]\s+/.test(t)){
+      if(!inUl){html+='<div class="advice-block"><ul>';inUl=true;}
+      html+=`<li>${escapeHtml(t.replace(/^[-*·•]\s+/,""))}</li>`;
+    }else{
+      closeUl();html+=`<div class="advice-block"><p>${escapeHtml(t)}</p></div>`;
+    }
+  });
+  closeUl();
+  showAdvice(html,"大模型生成（模型："+escapeHtml(model)+"）",lines);
+}
+
+/* ====================== 导出 xlsx ====================== */
+document.getElementById("dlBtn").onclick=()=>{
+  const wb=XLSX.utils.book_new();
+  const aoa1=[S.headers1,...S.rows1.map(r=>S.headers1.map(h=>r[h]))];
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa1),"表一_数据初始处理表");
+  const aoa2=[S.df2Headers,...S.df2.map(o=>S.df2Headers.map(h=>o[h]))];
+  const nrow=["有效样本数n",...S.df2Headers.slice(1).map(h=>S.nBefore[h]!==undefined?S.nBefore[h]:"")];aoa2.push(nrow);
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa2),"表二_数据最终处理表");
+  const t3h=Object.keys(S.t3[0]||{});XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([t3h,...S.t3.map(r=>t3h.map(h=>r[h]))]),"表三_单因子评价表");
+  const t4h=Object.keys(S.t4[0]||{});XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([t4h,...S.t4.map(r=>t4h.map(h=>r[h]))]),"表四_综合评价表");
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["处理日志与说明"],...S.logs.map(l=>[l])]),"处理日志与评价摘要");
+  if(S.adviceDone&&S.adviceLines)XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["水质保护建议"],...S.adviceLines.map(l=>[l])]),"水质保护建议");
+  XLSX.writeFile(wb,"最终数据表.xlsx");
+};
+
+document.getElementById("runBtn").onclick=run;
+</script>
+</body>
+</html>
