@@ -57,6 +57,16 @@ canvas{max-width:100%}
 .tag.ok{background:#e6f4ea;color:#1e7d34}
 .tag.warn{background:#fff3e0;color:#b26a00}
 .tag.custom{background:#eef2ff;color:#3f51b5}
+/* ===== 检出限确认面板 ===== */
+.dl-list{display:grid;gap:10px}
+.dl-item{display:flex;align-items:center;gap:14px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:#fafcff}
+.dl-item.off{background:#f6f8fa;opacity:.72}
+.dl-name{font-size:13.5px;font-weight:600;min-width:130px}
+.dl-meta{font-size:11.5px;color:var(--muted);flex:1;min-width:240px;line-height:1.5}
+.dl-field{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.dl-input{width:110px;font:inherit;border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px}
+.dl-hit{font-size:12px;color:var(--blue);min-width:92px;text-align:right}
+.dl-hit.big{color:#c0392b;font-weight:600}
 /* 开关 */
 .switch{position:relative;width:46px;height:26px;flex:none}
 .switch input{opacity:0;width:0;height:0}
@@ -105,15 +115,27 @@ canvas{max-width:100%}
           <option value="Ⅴ">Ⅴ类</option>
         </select>
       </label>
-      <button class="primary" id="runBtn" disabled>读取数据，确认指标</button>
+      <button class="primary" id="runBtn" disabled>读取数据，确认检出限</button>
       <button class="ghost" id="dlBtn" disabled>下载成果表（xlsx）</button>
     </div>
     <div class="cards" id="cards"></div>
   </div>
 
+  <!-- ===== 检出限确认步骤 ===== -->
+  <div class="panel hidden" id="dlPanel">
+    <div class="section-title">第二步 · 确认检出限与未检出值替换</div>
+    <div class="section-desc">程序已按仪器检出限与自动识别规则给出各指标检出限，并实时预测将被替换的样本数。请逐项判断该数值是否为真实检出限：可直接修改数值，关闭右侧开关表示该指标不按检出限替换、全部数值按原值参与计算。确认后，数值不超过检出限的样本判为未检出，按检出限的 1/2 替换并在表二中标紫。</div>
+    <div class="dl-list" id="dlList"></div>
+    <div class="controls" style="margin-top:16px">
+      <button class="primary" id="confirmDlBtn">确认检出限，进入指标确认</button>
+      <button class="ghost" id="resetDlBtn">恢复自动识别结果</button>
+      <span class="note" id="dlCountNote"></span>
+    </div>
+  </div>
+
   <!-- ===== 指标确认步骤 ===== -->
   <div class="panel hidden" id="paramPanel">
-    <div class="section-title">第二步 · 确认本次评价纳入的指标</div>
+    <div class="section-title">第三步 · 确认本次评价纳入的指标</div>
     <div class="section-desc">系统已自动识别上传表格中的全部水质指标并给出默认勾选；请通过右侧开关逐项确认。未内置 GB3838 分类限值的指标，勾选后需在弹窗中录入 Ⅰ～Ⅴ 类标准限值。</div>
     <div class="param-list" id="paramList"></div>
     <div class="controls" style="margin-top:16px">
@@ -261,9 +283,10 @@ function isMissing(v){return v===null||v===undefined||v===""||Number.isNaN(Numbe
 function toNum(v){if(v==null||v==="")return null;const n=Number(v);return isNaN(n)?null:n;}
 
 /* ====================== 全局状态 ====================== */
-const S = {file:null,headers1:[],rows1:[],mapping:{},typeCol:null,df2:null,df2Headers:[],
+const S = {file:null,headers1:[],rows1:[],mapping:{},typeCol:null,df2:null,df2Headers:[],df2Base:null,
   miss:{},purple:{},logs:[],params:[],t3:[],t4:[],nBefore:{},coord:{},
   candidates:[],customLimits:{},customReverse:{},adviceDone:false,wt:[],
+  dlCandidates:[],dlLogStart:-1,indCols2:[],
   llmConfig:{base:"",key:"",model:""},adviceLines:[],adviceSource:""};
 
 /* ====================== 文件读取 ====================== */
@@ -277,7 +300,8 @@ function setFile(f){S.file=f;drop.textContent="已选择："+f.name;drop.classLi
 
 /* ====================== 主流程 ====================== */
 async function run(){
-  document.getElementById("runBtn").disabled=true;S.logs=[];
+  document.getElementById("runBtn").disabled=true;S.logs=[];S.dlLogStart=-1;
+  document.getElementById("dlPanel").classList.add("hidden");
   document.getElementById("paramPanel").classList.add("hidden");
   document.getElementById("adviceAsk").classList.add("hidden");
   document.getElementById("advicePanel").classList.add("hidden");
@@ -321,22 +345,22 @@ async function run(){
   // nBefore（缺失处理后、未检出替换前的有效样本数）
   S.nBefore={};indCols2.forEach(c=>{S.nBefore[c]=df2.filter(o=>o[c]!==null&&o[c]!==-1).length;});
 
-  // 检出限 1/2 替换
-  const undetected={};
+  // 检出限识别（只给出候选，不立即替换，交由用户确认）
+  S.purple={};S.dlCandidates=[];
   indCols2.forEach(c=>{
     const canon=Object.keys(S.mapping).find(k=>S.mapping[k]===c);
-    const vals=df2.map(o=>o[c]).filter(v=>v!==null&&v!==-1&&!isNaN(Number(v))).map(Number);
-    if(vals.length<2)return;
-    let dl=DETECTION_LIMIT[canon];
-    if(dl==null&&!NO_AUTO_DL.has(canon)){const mn=Math.min(...vals);if(mn>0&&vals.filter(v=>v===mn).length>=2)dl=mn;}
-    if(dl==null||dl<=0)return;
-    const hit=[];df2.forEach((o,i)=>{const n=Number(o[c]);if(o[c]!==null&&o[c]!==-1&&!isNaN(n)&&n<=dl)hit.push(i);});
-    if(!hit.length)return;
-    undetected[c]=dl;S.purple[c]={};hit.forEach(i=>{S.purple[c][i]=true;df2[i][c]=dl/2;});
+    const nums=df2.map(o=>o[c]).filter(v=>v!==null&&v!==-1&&!isNaN(Number(v))).map(Number);
+    const sorted=[...nums].sort((a,b)=>a-b);
+    const mn=sorted.length?sorted[0]:null;
+    const mnCount=mn==null?0:sorted.filter(v=>v===mn).length;
+    const second=sorted.find(v=>v>mn);
+    let dl=null,source="none";
+    if(DETECTION_LIMIT[canon]!=null){dl=DETECTION_LIMIT[canon];source="builtin";}
+    else if(!NO_AUTO_DL.has(canon)&&nums.length>=2&&mn>0&&mnCount>=2){dl=mn;source="auto";}
+    S.dlCandidates.push({canon,col:c,dl,origDl:dl,source,mn,mnCount,second:second==null?null:second,enabled:dl!=null});
   });
-  S.logs.push("");S.logs.push("【表二】未检出处理：值 ≤检出限判未检出，按 1/2 检出限替换，单元格标紫");
-  if(Object.keys(undetected).length){Object.entries(undetected).forEach(([c,v])=>{const canon=Object.keys(S.mapping).find(k=>S.mapping[k]===c);const n=Object.keys(S.purple[c]).length;S.logs.push("    "+(DISPLAY[canon]||canon)+"：检出限 "+v+"，"+n+" 个样本按 "+(v/2)+" 替换");});}
-  else S.logs.push("    未命中检出限样本。");
+  S.logs.push("");S.logs.push("【表二】未检出处理：检出限待人工确认后执行 1/2 替换");
+  S.dlLogStart=S.logs.length-2;
 
   // 断面类型
   const wt=df2.map(o=>rowType(S.typeCol?o[S.typeCol]:"river"));
@@ -350,13 +374,117 @@ async function run(){
   // 经纬度映射
   S.coord={};df2.forEach(o=>{if(o["经度"]!=null)S.coord[o[S.headers1[0]]]={lon:Number(o["经度"]),lat:Number(o["纬度"])};});
 
-  // ---- 构建指标候选列表（供用户二次确认） ----
-  const total=df2.length;S.candidates=[];S.customLimits={};S.customReverse={};
-  indCols2.forEach(c=>{
+  S.df2=df2;S.df2Headers=keepCols;S.indCols2=indCols2;
+  S.df2Base=df2.map(o=>({...o}));
+  renderDlPanel();
+  document.getElementById("dlPanel").classList.remove("hidden");
+  document.getElementById("runBtn").disabled=false;
+}
+
+/* ====================== 检出限确认面板 ====================== */
+const dlList=document.getElementById("dlList");
+function dlHitCount(col,dl){
+  let n=0;S.df2.forEach(o=>{const v=o[col];if(v===null||v===undefined||v==="")return;const x=Number(v);if(!isNaN(x)&&x<=dl)n++;});
+  return n;
+}
+function dlReason(d){
+  if(d.source==="builtin")return "仪器检出限 "+d.origDl+"；数值不超过该值的样本判为未检出";
+  if(d.source==="auto")return "样本最小值 "+d.mn+" 出现 "+d.mnCount+" 次"+(d.second!=null?"，次小值 "+d.second+"（相差 "+(d.second/d.mn).toFixed(1)+" 倍）":"")+"，据此推定为检出限";
+  if(NO_AUTO_DL.has(d.canon))return "该指标不参与自动识别（避免把正常值误判为检出限），如确有未检出请手工填写";
+  return "样本量不足或最小值不重复，未识别到检出限；如确属未检出请手工填写";
+}
+function renderDlPanel(){
+  dlList.innerHTML=S.dlCandidates.map((d,i)=>{
+    const disp=DISPLAY[d.canon]||d.canon;
+    const tag=d.source==="builtin"?'<span class="tag ok">内置检出限</span>':d.source==="auto"?'<span class="tag warn">自动识别</span>':'<span class="tag custom">未识别</span>';
+    return `<div class="dl-item ${d.enabled?"":"off"}" data-i="${i}">
+      <div class="dl-name">${disp}${tag}</div>
+      <div class="dl-meta">${dlReason(d)}</div>
+      <label class="dl-field">检出限<input class="dl-input" type="number" step="any" min="0" data-i="${i}" value="${d.dl!=null?d.dl:""}" placeholder="未设"></label>
+      <span class="dl-hit" id="dlHit${i}"></span>
+      <label class="switch"><input type="checkbox" data-i="${i}" ${d.enabled?"checked":""}><span class="slider"></span></label>
+    </div>`;
+  }).join("");
+  dlList.querySelectorAll("input.dl-input").forEach(inp=>{
+    inp.oninput=()=>{
+      const i=Number(inp.dataset.i),v=inp.value.trim();
+      let n=v===""?null:Number(v);
+      if(n!=null&&(!isFinite(n)||n<=0))n=null;
+      S.dlCandidates[i].dl=n;
+      refreshDlRow(i);updateDlNote();
+    };
+  });
+  dlList.querySelectorAll("label.switch input").forEach(sw=>{
+    sw.onchange=()=>{
+      const i=Number(sw.dataset.i);S.dlCandidates[i].enabled=sw.checked;
+      dlList.querySelector(`.dl-item[data-i="${i}"]`).classList.toggle("off",!sw.checked);
+      refreshDlRow(i);updateDlNote();
+    };
+  });
+  S.dlCandidates.forEach((_,i)=>refreshDlRow(i));
+  updateDlNote();
+}
+function refreshDlRow(i){
+  const d=S.dlCandidates[i],el=document.getElementById("dlHit"+i);
+  if(!el)return;
+  if(!d.enabled){el.textContent="不替换";el.classList.remove("big");return;}
+  if(d.dl==null){el.textContent="缺少检出限";el.classList.remove("big");return;}
+  const n=dlHitCount(d.col,d.dl);
+  const risky=d.mn!=null&&d.dl>d.mn+1e-12;
+  el.textContent="替换 "+n+" 个样本"+(risky?"（高于最小值，请核查）":"");
+  el.classList.toggle("big",risky||(n>0&&n/S.df2.length>0.5));
+}
+function updateDlNote(){
+  const on=S.dlCandidates.filter(d=>d.enabled&&d.dl!=null);
+  let total=0;on.forEach(d=>{total+=dlHitCount(d.col,d.dl);});
+  document.getElementById("dlCountNote").textContent=on.length
+    ? "将替换 "+on.length+" 项指标共 "+total+" 个未检出样本"
+    : "未启用检出限替换，全部数值按原值参与计算";
+}
+document.getElementById("resetDlBtn").onclick=()=>{
+  S.dlCandidates.forEach(d=>{d.dl=d.origDl;d.enabled=d.origDl!=null;});
+  renderDlPanel();
+};
+document.getElementById("confirmDlBtn").onclick=()=>{
+  const lack=S.dlCandidates.find(d=>d.enabled&&d.dl==null);
+  if(lack){alert("指标「"+(DISPLAY[lack.canon]||lack.canon)+"」已启用替换但未填写检出限，请填写数值或关闭该指标");return;}
+  applyDetectionLimits();
+  document.getElementById("dlPanel").classList.add("hidden");
+  buildParamCandidates();
+  document.getElementById("paramPanel").classList.remove("hidden");
+};
+function applyDetectionLimits(){
+  if(S.df2Base)S.df2=S.df2Base.map(o=>({...o}));
+  S.purple={};
+  const lines=[],cnt={b:0,a:0,m:0,o:0};
+  S.dlCandidates.forEach(d=>{
+    const disp=DISPLAY[d.canon]||d.canon;
+    if(!d.enabled||d.dl==null){cnt.o++;lines.push("    "+disp+"：未启用检出限替换，按原值参与计算");return;}
+    const changed=d.origDl==null||Math.abs(d.origDl-d.dl)>1e-12;
+    const hit=[];
+    S.df2.forEach((o,i)=>{const v=o[d.col];if(v===null||v===undefined||v==="")return;const x=Number(v);if(!isNaN(x)&&x<=d.dl)hit.push(i);});
+    if(changed)cnt.m++;
+    else if(d.source==="builtin")cnt.b++;
+    else if(d.source==="auto")cnt.a++;
+    else cnt.m++;
+    if(!hit.length){lines.push("    "+disp+"：检出限 "+d.dl+(changed?"（人工设定，原识别值 "+(d.origDl==null?"无":d.origDl)+"）":"")+"，未命中样本");return;}
+    S.purple[d.col]={};hit.forEach(i=>{S.purple[d.col][i]=true;S.df2[i][d.col]=d.dl/2;});
+    lines.push("    "+disp+"：检出限 "+d.dl+(changed?"（人工设定，原识别值 "+(d.origDl==null?"无":d.origDl)+"）":"")+"，"+hit.length+" 个样本按 "+(d.dl/2)+" 替换");
+  });
+  const block=["","【表二】未检出处理：数值 ≤ 检出限判为未检出，按 1/2 检出限替换，单元格标紫（检出限经人工确认）",
+    "    确认情况：内置检出限 "+cnt.b+" 项、自动识别 "+cnt.a+" 项、人工设定 "+cnt.m+" 项、未启用 "+cnt.o+" 项",...lines];
+  if(S.dlLogStart>=0)S.logs.splice(S.dlLogStart,2,...block);
+  else S.logs.push(...block);
+}
+
+/* ====================== 指标候选列表 ====================== */
+function buildParamCandidates(){
+  const df2=S.df2,wt=S.wt,total=df2.length;
+  S.candidates=[];S.customLimits={};S.customReverse={};
+  S.indCols2.forEach(c=>{
     const canon=Object.keys(S.mapping).find(k=>S.mapping[k]===c);
     const n=S.nBefore[c],ratio=n/total;
     let reason="",hasStd=false;
-    const wt0=wt.includes("lake")?"lake":"river";
     if(LIM_RIVER[canon]||LIM_LAKE[canon])hasStd=true;
     if(NO_CLASS_REASON[canon]){reason=NO_CLASS_REASON[canon];hasStd=false;}
     else if(ratio<PARAM_MIN_RATIO){reason="有效样本占比 "+(ratio*100).toFixed(1)+"% < 33%";}
@@ -364,17 +492,12 @@ async function run(){
     const eligible=!reason;
     S.candidates.push({canon,col:c,n,ratio,eligible,reason,hasStd,checked:eligible,limits:null,reverse:false});
   });
-
-  S.logs.push("");S.logs.push("【指标确认】系统默认勾选 "+S.candidates.filter(x=>x.checked).length+" 项指标，请在第二步面板中逐项确认。");
+  S.logs.push("");S.logs.push("【指标确认】系统默认勾选 "+S.candidates.filter(x=>x.checked).length+" 项指标，请在第三步面板中逐项确认。");
   S.candidates.forEach(x=>{
     const disp=DISPLAY[x.canon]||x.canon;
     S.logs.push("    "+disp+"：n="+x.n+"，占比 "+(x.ratio*100).toFixed(1)+"%"+(x.reason?"，"+x.reason:"，默认纳入"));
   });
-
-  S.df2=df2;S.df2Headers=keepCols;
   renderParamPanel();
-  document.getElementById("paramPanel").classList.remove("hidden");
-  document.getElementById("runBtn").disabled=false;
 }
 
 /* ====================== 指标确认面板 ====================== */
